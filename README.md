@@ -69,12 +69,17 @@ cd EAGM_API
 
 ## Configuration
 
-Settings are read from `appsettings.json`, then `appsettings.Local.json`, then environment variables (for example `ConnectionStrings__Eagm`). Later sources override earlier ones.
+Where the database connection strings go:
+
+- **On IIS:** in the published **`web.config`**, as `ConnectionStrings__Eagm` and `ConnectionStrings__Kshares` (see [docs/IIS-Hosting.md §6](docs/IIS-Hosting.md#6-configure-settings)). The `web.config` in this repository holds placeholders only. The repository is public, so never commit real values.
+- **Local development (`dotnet run`):** in `src/EAGM.Api/appsettings.Local.json`, which git ignores.
+
+Settings are read from `appsettings.json`, then `appsettings.Local.json`, then environment variables (which is what `web.config` sets under IIS). Later sources override earlier ones.
 
 | Setting | Purpose |
 |---|---|
-| `ConnectionStrings:Eagm` | `EAGM_Zim` database (was `connpath` in web.config) |
-| `ConnectionStrings:Kshares` | `Kshares` share register database (was `CONKSHARES`) |
+| `ConnectionStrings:Eagm` | `EAGM_Zim` database (was `connpath` in the old site's web.config). On IIS: `ConnectionStrings__Eagm` in web.config. |
+| `ConnectionStrings:Kshares` | `Kshares` share register database (was `CONKSHARES`). On IIS: `ConnectionStrings__Kshares` in web.config. |
 | `App:LoginUrl` | Link to the portal, included in account-approval emails |
 | `App:UploadsPath` | Folder for bulk-mail attachments (default: `uploads` next to the app) |
 | `Whereby:ApiKey` | Whereby API key used to create meeting rooms |
@@ -264,7 +269,7 @@ See **[docs/IIS-Hosting.md](docs/IIS-Hosting.md)** for the full requirements and
 2. Run `dotnet publish src/EAGM.Api -c Release -o C:\inetpub\EAGM_API_publish`.
 3. Create an application pool with **No Managed Code**, running as an account with access to both databases.
 4. Create a site on HTTPS pointing at the **publish folder**, never at the source folder.
-5. Put the connection strings in `appsettings.Local.json` in the publish folder.
+5. Put the connection strings in the publish folder's **`web.config`** (`ConnectionStrings__Eagm`, `ConnectionStrings__Kshares`).
 6. Run `sql/ApiTokens.sql`.
 
 ## Project structure
@@ -282,7 +287,7 @@ src/EAGM.Api/
   Data/                           SQL connection factory (Dapper)
   Models/                         request/response models
   Sql/Reports/*.sql               report queries (embedded in the build)
-  web.config                      IIS settings (in-process hosting, 100 MB upload limit)
+  web.config                      IIS settings: connection strings (placeholders), in-process hosting, 100 MB upload limit
   appsettings.json                settings with placeholders
   appsettings.Local.example.json  template for your local settings
 ```

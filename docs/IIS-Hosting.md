@@ -126,38 +126,50 @@ Alternatively, use a SQL login instead of Windows authentication. Put `User ID=.
 
 ## 6. Configure settings
 
-Create `appsettings.Local.json` in the publish folder; the API reads it at startup. Alternatively, edit `appsettings.json` there, or add environment variables to `web.config`.
+### Database connections: `web.config`
 
-```json
-{
-  "ConnectionStrings": {
-    "Eagm": "Server=YOUR_SQL_SERVER;Database=EAGM_Zim;Integrated Security=True;TrustServerCertificate=True",
-    "Kshares": "Server=YOUR_SQL_SERVER;Database=Kshares;Integrated Security=True;TrustServerCertificate=True"
-  },
-  "App": {
-    "LoginUrl": "https://your-eagm-site/Login.aspx",
-    "UploadsPath": ""
-  },
-  "Whereby": { "ApiKey": "your Whereby API key" },
-  "Cors": { "AllowedOrigins": [ "https://your-frontend-site" ] },
-  "Swagger": { "Enabled": false }
-}
+The connection strings are set in the publish folder's **`web.config`**, as environment variables of the ASP.NET Core module. Replace `YOUR_SQL_SERVER` with your SQL Server name or address:
+
+```xml
+<aspNetCore processPath="dotnet" arguments=".\EAGM.Api.dll" ... hostingModel="inprocess">
+  <environmentVariables>
+    <environmentVariable name="ASPNETCORE_ENVIRONMENT" value="Production" />
+    <environmentVariable name="ConnectionStrings__Eagm" value="Server=YOUR_SQL_SERVER;Database=EAGM_Zim;Integrated Security=True;TrustServerCertificate=True" />
+    <environmentVariable name="ConnectionStrings__Kshares" value="Server=YOUR_SQL_SERVER;Database=Kshares;Integrated Security=True;TrustServerCertificate=True" />
+  </environmentVariables>
+</aspNetCore>
 ```
+
+- **Integrated Security:** the database login is the IIS application pool account (§4).
+- **SQL login:** use `Server=...;Database=...;User ID=...;Password=...;TrustServerCertificate=True` instead.
+- **Is it safe?** IIS never serves `web.config` to browsers, so the strings are not exposed.
+- **Keep the real values out of git.** The `web.config` in the repository holds placeholders only, because the repository is public. Fill in the real values on the server.
+- **Updates.** Each `dotnet publish` writes the placeholder `web.config` again. When you update (§10), keep the server's `web.config`, or put the values back in.
+- **Placeholders left in?** If the values are still placeholders, every request that needs the database fails. The log (§9) then says *"ConnectionStrings:Eagm is not configured. On IIS set ConnectionStrings__Eagm in web.config"*.
+
+Settings in `web.config` take priority over the `appsettings` files.
+
+### Other settings
+
+Any other setting can go in `web.config` the same way, with `__` in place of `:`. For example:
+
+```xml
+<environmentVariable name="App__LoginUrl" value="https://your-eagm-site/Login.aspx" />
+<environmentVariable name="Whereby__ApiKey" value="your Whereby API key" />
+<environmentVariable name="Cors__AllowedOrigins__0" value="https://your-frontend-site" />
+<environmentVariable name="Swagger__Enabled" value="false" />
+```
+
+Alternatively, they can go in the publish folder's `appsettings.json`.
 
 | Setting | Notes |
 |---|---|
-| `ConnectionStrings:Eagm`, `Kshares` | Required |
+| `ConnectionStrings:Eagm`, `Kshares` | **Required.** Set in `web.config`. |
 | `App:LoginUrl` | Portal link included in account-approval emails |
 | `App:UploadsPath` | Folder for bulk-mail attachments; the pool identity needs Modify on it |
 | `Whereby:ApiKey` | Only needed to create Whereby rooms |
 | `Cors:AllowedOrigins` | Required if a **browser** app on another site calls the API. List its origins (scheme + host + port). Server-to-server and mobile clients don't need it. |
 | `Swagger:Enabled` | `true` publishes the interactive docs at `/swagger`. Keep it `false` on public servers unless needed. |
-
-Each setting can also be an environment variable in `web.config`, with `__` for `:`:
-
-```xml
-<environmentVariable name="ConnectionStrings__Eagm" value="Server=...;Database=EAGM_Zim;..." />
-```
 
 Recycle the application pool after changing settings.
 
@@ -192,6 +204,7 @@ SELECT TOP 5 * FROM dbo.ApiTokens ORDER BY Id DESC;
 | **HTTP 500.19** | Hosting Bundle not installed, or IIS not restarted after installing it. Install or repair, then run `net stop was /y` and `net start w3svc`. |
 | **HTTP 500.30 / 500.31** (app failed to start) | .NET 9 runtime missing, or a startup error. Turn on logging (below). |
 | **HTTP 500** on every call that uses data, with "Login failed for user" in the log | The pool identity has no SQL login or permissions. See §1 and §4. |
+| **HTTP 500**, with "ConnectionStrings:... is not configured" in the log | The connection strings in `web.config` are missing or still placeholders. See §6. |
 | **HTTP 404.13 / 413** on uploads | File over 100 MB. Raise `maxAllowedContentLength` in `web.config` (and the `[RequestSizeLimit]` in the code). |
 | **HTTP 503** | The application pool stopped. Check Event Viewer → Windows Logs → Application. |
 | Browser shows a **CORS** error | Add the front end's origin to `Cors:AllowedOrigins` and recycle the pool. |
@@ -203,5 +216,5 @@ SELECT TOP 5 * FROM dbo.ApiTokens ORDER BY Id DESC;
 
 1. Publish the new version (§3).
 2. Stop the site, or drop an `app_offline.htm` file into the publish folder. This releases the DLL locks.
-3. Copy the new files over. Keep `appsettings.Local.json`, the `uploads` folder and `web.config` if you edited it.
+3. Copy the new files over. Keep the server's **`web.config`**, which holds the connection strings, and the `uploads` folder. Do not overwrite them with the placeholder copies from the new publish.
 4. Delete `app_offline.htm`, or start the site again.

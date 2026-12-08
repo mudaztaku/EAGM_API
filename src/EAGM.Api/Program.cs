@@ -15,6 +15,9 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Machine-specific settings (real connection strings, API keys). Not committed to git.
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+// Environment variables win over every file. Under IIS this is where web.config's
+// <environmentVariables> (e.g. ConnectionStrings__Eagm) are applied.
+builder.Configuration.AddEnvironmentVariables();
 
 builder.Services.AddSingleton<IDbConnectionFactory, SqlConnectionFactory>();
 builder.Services.AddScoped<TokenService>();

@@ -24,10 +24,18 @@ public sealed class SqlConnectionFactory : IDbConnectionFactory
 
     public SqlConnectionFactory(IConfiguration config)
     {
-        _eagm = config.GetConnectionString("Eagm")
-            ?? throw new InvalidOperationException("ConnectionStrings:Eagm is not configured.");
-        _kshares = config.GetConnectionString("Kshares")
-            ?? throw new InvalidOperationException("ConnectionStrings:Kshares is not configured.");
+        _eagm = Required(config, "Eagm");
+        _kshares = Required(config, "Kshares");
+    }
+
+    private static string Required(IConfiguration config, string name)
+    {
+        var value = config.GetConnectionString(name);
+        if (string.IsNullOrWhiteSpace(value) || value.Contains("YOUR_SQL_SERVER", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"ConnectionStrings:{name} is not configured. On IIS set ConnectionStrings__{name} in web.config; " +
+                "for local development set it in appsettings.Local.json.");
+        return value;
     }
 
     public Task<SqlConnection> OpenEagmAsync(CancellationToken ct = default) => OpenAsync(_eagm, ct);
