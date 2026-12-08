@@ -1,0 +1,13 @@
+-- Replaces Admin/votingResults.rpt (sumVoteReport.aspx): "Summarized Vote Report" (shares and % per resolution).
+-- Parameter: @MeetingId  all_agms.id; NULL = the active meeting.
+-- Result sets: 1 meeting, 2 results from the AGMResults view.
+DECLARE @Agm numeric(18,0) = ISNULL(@MeetingId, (SELECT TOP 1 id FROM all_agms WHERE locked = 0));
+
+-- 1. meeting
+SELECT TOP 1 * FROM all_agms WHERE id = @Agm;
+
+-- 2. results  (voteFor / voteAgainst / voteAbstain are the % columns)
+SELECT Id, agmNumber, resNum, restext, sharesFor, sharesAgainst, sharesAbstain, voteFor, voteAgainst, voteAbstain
+FROM AGMResults
+WHERE agmNumber = @Agm
+ORDER BY CONVERT(numeric(18,10), resNum);
