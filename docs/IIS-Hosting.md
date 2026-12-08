@@ -197,6 +197,32 @@ Then check that a row was added:
 SELECT TOP 5 * FROM dbo.ApiTokens ORDER BY Id DESC;
 ```
 
+## 8a. Alternative: run IIS straight from the source folder
+
+Instead of publishing, IIS can point at the project folder itself, `...\EAGM_API\src\EAGM.Api`, the folder that contains `web.config` and `EAGM.Api.csproj`. Its `web.config` runs the built DLL from `bin\Release\net9.0`.
+
+1. Install the Hosting Bundle (§2). This is needed either way.
+2. Build in Release mode, from the repository folder:
+
+   ```powershell
+   dotnet build src\EAGM.Api -c Release
+   ```
+
+3. In IIS, set the application's physical path to `...\EAGM_API\src\EAGM.Api`. Use an app pool with **No Managed Code** (§4).
+4. Put the real connection strings in **`src\EAGM.Api\web.config`** (§6). The repository is public, so stop git from committing your local values:
+
+   ```powershell
+   git update-index --skip-worktree src/EAGM.Api/web.config
+   ```
+
+   If `web.config` changes on GitHub later, undo this with `git update-index --no-skip-worktree src/EAGM.Api/web.config`, save your values, pull, then set the values and skip-worktree again.
+
+5. **To update:** run `git pull`, then `dotnet build src\EAGM.Api -c Release`.
+   - The build drops an `app_offline.htm` into the folder. IIS then unloads the app and releases the DLL, and the build removes the file when it finishes, so IIS loads the new version.
+   - If the build fails, the site shows "being updated" until the next successful build.
+
+This setup is safe in one respect: IIS sends every request in that folder to the API, so source and settings files are not served. Do not point IIS at the repository root (`EAGM_API`) or at `docs`. Those folders have no `web.config` routing requests to the API, so IIS would serve their files.
+
 ## 9. Troubleshooting
 
 | Symptom | Likely cause and fix |

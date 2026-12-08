@@ -487,3 +487,6 @@ $RECYCLE.BIN/
 appsettings.Local.json
 # Bulk-mail attachments saved at runtime
 src/EAGM.Api/uploads/
+
+# IIS takes the app offline while it is rebuilt (see EAGM.Api.csproj)
+app_offline.htm

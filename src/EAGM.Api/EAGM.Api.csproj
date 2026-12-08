@@ -19,4 +19,24 @@
     <Content Update="appsettings.Local*.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
+  <!--
+    When IIS runs the app straight from this folder it locks bin\Release\net9.0\EAGM.Api.dll. Before each Release
+    build, drop app_offline.htm so IIS unloads the app, and remove it after a successful build so IIS starts the
+    new version. If a build fails the site stays offline until the next successful build.
+    Turn off with: dotnet build -c Release -p:IisAppOffline=false
+  -->
+  <Target Name="IisAppOffline" BeforeTargets="CoreCompile" Condition="'$(Configuration)' == 'Release' And '$(IisAppOffline)' != 'false'">
+    <WriteLinesToFile File="$(MSBuildProjectDirectory)\app_offline.htm" Lines="&lt;html&gt;&lt;body&gt;EAGM API is being updated. Try again in a moment.&lt;/body&gt;&lt;/html&gt;" Overwrite="true" />
+    <!-- give IIS a moment to unload the app and release the DLL -->
+    <Exec Command="powershell -NoProfile -NonInteractive -Command Start-Sleep -Seconds 2" Condition="'$(OS)' == 'Windows_NT'" IgnoreExitCode="true" ContinueOnError="true" StandardOutputImportance="low" />
+  </Target>
+  <!-- web.config points at bin\Release\... for IIS-from-source; a published folder has the DLL next to web.config. -->
+  <Target Name="FixPublishedWebConfigArguments" AfterTargets="_TransformWebConfig" Condition="Exists('$(PublishDir)web.config')">
+    <XmlPoke XmlInputPath="$(PublishDir)web.config" Query="/configuration/location/system.webServer/aspNetCore/@arguments" Value=".\$(TargetName).dll" />
+  </Target>
+
+  <Target Name="IisAppOnline" AfterTargets="Build" Condition="'$(Configuration)' == 'Release' And '$(IisAppOffline)' != 'false'">
+    <Delete Files="$(MSBuildProjectDirectory)\app_offline.htm" />
+  </Target>
+
 </Project>
