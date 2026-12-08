@@ -8,6 +8,11 @@ It replaces the VB.NET WebForms site (`eagmZim_latestTest`) and works on the **s
 - The token also identifies the user. Nobody can vote or register as someone else by changing a number in the request.
 - The old **Crystal Reports** are now plain **SQL queries**. The API returns their data as JSON, and the queries can also be run directly in SSMS.
 
+**Documentation**
+- [docs/API.md](docs/API.md): full API reference, with requests, responses and error codes
+- [docs/IIS-Hosting.md](docs/IIS-Hosting.md): server requirements and step-by-step IIS hosting
+- [docs/openapi.json](docs/openapi.json): OpenAPI spec (import into Postman or Swagger tools)
+
 ---
 
 ## Contents
@@ -50,7 +55,7 @@ cd EAGM_API
    );
    ```
 
-   Alternatively, set `ApiTokens:CreateTableIfMissing` to `true` and the API creates the table when it starts.
+   The API does not create this table itself; run the script before first use.
 
 2. **Add your settings.** Copy `src/EAGM.Api/appsettings.Local.example.json` to `src/EAGM.Api/appsettings.Local.json` and fill in the values (see [Configuration](#configuration)). This file is git-ignored, so passwords and keys never reach GitHub.
 
@@ -74,7 +79,7 @@ Settings are read from `appsettings.json`, then `appsettings.Local.json`, then e
 | `App:UploadsPath` | Folder for bulk-mail attachments (default: `uploads` next to the app) |
 | `Whereby:ApiKey` | Whereby API key used to create meeting rooms |
 | `Whereby:BaseUrl` | Whereby API address (default `https://api.whereby.dev/`) |
-| `ApiTokens:CreateTableIfMissing` | `true` creates `ApiTokens` at startup if it does not exist |
+| `Cors:AllowedOrigins` | Origins of browser front ends allowed to call the API, e.g. `["https://eagm.example.com"]` |
 | `Swagger:Enabled` | `true` shows Swagger outside Development |
 
 Example `appsettings.Local.json`:
@@ -191,157 +196,16 @@ const meeting = await fetch("/api/meeting/active", {
 
 ## Endpoint reference
 
-"Active meeting" means the `all_agms` row with `locked = 0`. Full request and response schemas are in Swagger.
+The full reference, with request bodies, responses and status codes, is in **[docs/API.md](docs/API.md)**. Summary:
 
-### Auth: `/api/auth`
-
-| Method | Path | Token | Body / query | Description |
-|---|---|---|---|---|
-| POST | `/login` | no | `{ username, password }` | Log in and get a token |
-| GET | `/me` | yes | | Current user |
-| POST | `/logout` | yes | | Delete the current token |
-| GET | `/password-policy` | no | | Password rules text |
-| POST | `/change-password` | no | `{ username, oldPassword, newPassword, confirmPassword }` | Change password (deletes the user's tokens) |
-| POST | `/signup` | no | `{ userType, preferredUsername, password, confirmPassword, idNumber, email, mobileNumber?, shareholderNumber?, fullNames?, company?, location? }` | Request an account; an admin approves it |
-| GET | `/users/by-token?token=` | admin | | Find the user a token belongs to |
-
-`userType` is `Shareholder`, `Non-Shareholder` or `Proxy`. Shareholders give `shareholderNumber`; the others give `fullNames` and `company`.
-
-### Meeting: `/api/meeting` (any logged-in user)
-
-| Method | Path | Description |
+| Area | Base path | Who |
 |---|---|---|
-| GET | `/active` | Active meeting details |
-| GET | `/registration-stats` | Registered holders, shares and percentages |
-| GET | `/results` | Live voting results per resolution |
-| GET | `/quorum` | Quorum status |
-| GET | `/zoom` | Zoom meeting ID, password and URL |
-| GET | `/join-details` | Join details for the active meeting |
-| GET | `/whereby` | Whereby room link for the user's role |
-| GET | `/notes` | Meeting notes |
-| GET | `/documents` | Meeting documents (list) |
-| GET | `/documents/{id}` | Download a document |
-| GET | `/live-feeds` | Live feed messages |
-| POST | `/live-feeds` | Post a live feed message `{ feed }` (admin) |
-
-### My registration: `/api/me/registration`
-
-| Method | Path | Description |
-|---|---|---|
-| GET | `/` | Am I registered for the active meeting (and, for proxies, my holders) |
-| POST | `/` | Register me. For a proxy, this registers all the shareholders it represents. |
-
-### Voting: `/api/voting`
-
-| Method | Path | Body | Description |
-|---|---|---|---|
-| GET | `/resolutions` | | Resolutions open to me, with my vote |
-| POST | `/vote` | `{ seq, vote }` | Vote as myself (the shareholder comes from the token) |
-| GET | `/proxy/resolutions/{seq}/holders` | | Proxy: holders I represent for a resolution |
-| POST | `/proxy/vote` | `{ seq, tid, vote }` | Proxy: vote for one of my holders |
-| POST | `/proxy/vote-all` | `{ seq, vote }` | Proxy: same vote for all my holders |
-| POST | `/resolutions/{seq}/toggle` | | Admin: open or close voting on a resolution |
-
-### Admin: sign-ups, `/api/admin/signups`
-
-| Method | Path | Body | Description |
-|---|---|---|---|
-| GET | `/` | | Pending sign-ups |
-| GET | `/{id}/matches` | | Register entries matching the member number |
-| POST | `/{id}/select-holder` | `{ shareholder, names }` | Pick the right holder when several match |
-| POST | `/{id}/approve` | `{ comment? }` | Create the login and email the user |
-| POST | `/{id}/reject` | `{ comment }` | Reject (a comment is required) and email the user |
-
-### Admin: attendees, `/api/admin/attendees`
-
-| Method | Path | Body / query | Description |
-|---|---|---|---|
-| GET | `/?search=&type=` | | Search the register (`type` = Shareholder or Proxy) |
-| POST | `/register` | `{ shareholders: [..], repType }` | Register holders at the venue |
-| POST | `/{holder}/unregister` | | Cancel a registration |
-| GET / PUT | `/{holder}/proxy-name` | `{ proxyName }` | Read or set the proxy name |
-| GET / POST | `/non-holders` | `{ name, idNumber, company?, email?, tel? }` | List or add non-shareholders |
-| PUT / DELETE | `/non-holders/{idNumber}` | `{ name, idNumber, company? }` | Edit or remove a non-shareholder |
-
-### Admin: meetings, `/api/admin/meetings`
-
-| Method | Path | Body | Description |
-|---|---|---|---|
-| GET | `/` | | All meetings |
-| POST | `/{id}/activate` | | Make a meeting the active one |
-| GET | `/register-companies` | | Companies on the Kshares register |
-| GET | `/register-companies/{company}` | | Company name and issued shares |
-| POST | `/from-register` | `{ company, meetingType, date, meetingTime }` | Create a meeting and copy holders from Kshares |
-| POST | `/from-upload` | form: `company, fullName, issuedShares, meetingType, date, meetingTime, file` | Create a meeting from an Excel register |
-| GET / POST | `/zoom`, `/{id}/zoom` | `{ zoomId, password, apiKey, apiSecret, url }` | Zoom details |
-| POST | `/{id}/whereby` | `{ endDate? }` | Create a Whereby room |
-| GET / POST | `/quorum`, `/{id}/quorum` | `{ quorum }` (percent) | Quorum |
-| GET / POST | `/notes` | `{ notes }` | Meeting notes |
-| PUT | `/notes/{noteId}` | `{ notes }` | Edit a note |
-| GET | `/api/admin/system-events` | | Upcoming system events |
-
-`meetingType` is `AGM`, `EGM`, `CreditorMeeting` or `ShareholderMeeting`. The Excel register has no header row; its columns are holder number, name, shares, email and ID/registration number. The shares must add up to `issuedShares`.
-
-### Admin: resolutions and vote capture, `/api/admin`
-
-| Method | Path | Body | Description |
-|---|---|---|---|
-| GET | `/resolutions?search=` | | Resolutions of the active meeting |
-| GET | `/resolutions/{no}` | | One resolution |
-| POST | `/resolutions` | `{ resolutionNo, description, descriptionSwahili? }` | Add (the number must be numeric and unique) |
-| PUT | `/resolutions/{no}` | `{ description, descriptionSwahili? }` | Edit |
-| DELETE | `/resolutions/{no}` | | Delete |
-| GET | `/votes/attendees?search=` | | Registered attendees |
-| GET | `/votes/attendees/{holder}/open-resolutions` | | Resolutions the attendee has not voted on |
-| POST | `/votes` | `{ shareholder, resolutionNo, vote }` | Capture a vote (e.g. from a paper ballot) |
-
-### Admin: documents, `/api/admin/documents`
-
-| Method | Path | Body | Description |
-|---|---|---|---|
-| GET | `/` | | All documents |
-| GET | `/companies` | | Companies to attach documents to |
-| GET | `/{id}` | | Download |
-| POST | `/` | form: `description, company, file` | Upload (jpg, jpeg, png, gif, doc, docx, xls, xlsx, pdf) |
-| DELETE | `/{id}` | | Delete |
-
-### Admin: proxies, `/api/admin/proxies`
-
-| Method | Path | Body | Description |
-|---|---|---|---|
-| GET | `/users?search=` | | Proxy logins |
-| GET | `/holders?search=` | | Holders in the active meeting |
-| GET / POST / DELETE | `/list` | `{ shareholders: [..] }` | Your working list of holders to assign |
-| DELETE | `/list/{id}` | | Remove one holder from the list |
-| POST | `/list/save` | `{ proxyUserId }` | Assign every holder on the list to the proxy |
-| DELETE | `/holders/{shareholder}` | | Remove the proxy from a holder |
-| POST | `/upload` | form: `file` | Bulk upload from Excel |
-
-The bulk upload file has a header row and the columns `ProxyId, ProxyName, Holder, Category, Mobile, Email`. `Category` is `SHAREHOLDER PROXY`, `NON-SHAREHOLDER PROXY` or `GUEST`.
-
-### Admin: bulk mail, `/api/admin/bulk-mail`
-
-| Method | Path | Body | Description |
-|---|---|---|---|
-| GET | `/companies` | | Companies to mail |
-| POST | `/batches` | | New batch reference |
-| GET / POST | `/batches/{ref}/attachments` | form: `file` | Attachments for a batch |
-| GET | `/attachments/{id}` | | Download an attachment |
-| POST | `/` | form: `subject, body, batchRef, company?, file?` | Queue mail to a company's holders or an Excel list |
-| GET | `/pending` | | Subjects awaiting approval |
-| GET | `/pending/message?subject=` | | View a pending message |
-| POST | `/pending/approve`, `/pending/reject` | `{ subject }` | Approve or reject (not your own) |
-
-### Admin: users, `/api/admin/users`
-
-| Method | Path | Body | Description |
-|---|---|---|---|
-| GET | `/roles` | | Available roles |
-| GET | `/registers` | | Registers a board member can be given |
-| GET | `/?search=` | | Search users |
-| GET | `/{username}` | | User details and register permissions |
-| POST | `/` | `{ username, fullName, role, email?, nationalId?, locked?, registers? }` | Create; the default password is emailed to the user |
-| PUT | `/{username}` | `{ fullName, role?, email?, nationalId?, locked?, renewPassword?, registers? }` | Update, lock or reset the password |
+| Login, logout, sign-up, change password, current user | `/api/auth` | anyone / logged in |
+| Active meeting, results, quorum, Zoom/Whereby, notes, documents, live feeds | `/api/meeting` | logged in |
+| Register myself (or my holders, as a proxy) | `/api/me/registration` | logged in |
+| Voting and proxy voting | `/api/voting` | logged in |
+| Reports (former Crystal Reports) | `/api/reports` | admin |
+| Sign-ups, attendees, meetings, resolutions, votes, documents, proxies, bulk mail, users | `/api/admin/...` | admin |
 
 ## Reports (former Crystal Reports)
 
@@ -394,24 +258,21 @@ Every report endpoint also accepts `?meetingId=` to report on a meeting other th
 
 ## Deploying to IIS
 
-1. Install the **ASP.NET Core 9 Hosting Bundle** on the server.
-2. Publish:
+See **[docs/IIS-Hosting.md](docs/IIS-Hosting.md)** for the full requirements and steps. In short:
 
-   ```powershell
-   dotnet publish src/EAGM.Api -c Release -o C:\inetpub\EAGM_API_publish
-   ```
-
-3. In IIS, create a site or application pointing at the **publish folder** (not the source folder). Use an application pool with **No Managed Code**. Run the pool as an account that has access to both databases.
-4. Put the connection strings and keys in the publish folder's `appsettings.json` or in environment variables. `appsettings.Local.json` is deliberately not published.
-5. Run `sql/ApiTokens.sql` against the database if you have not already.
-
-Do not point IIS at the source folder. IIS can serve `.json` files, which would expose the settings.
+1. Install IIS and the **ASP.NET Core 9.0 Hosting Bundle**.
+2. Run `dotnet publish src/EAGM.Api -c Release -o C:\inetpub\EAGM_API_publish`.
+3. Create an application pool with **No Managed Code**, running as an account with access to both databases.
+4. Create a site on HTTPS pointing at the **publish folder**, never at the source folder.
+5. Put the connection strings in `appsettings.Local.json` in the publish folder.
+6. Run `sql/ApiTokens.sql`.
 
 ## Project structure
 
 ```
 EAGM.Api.sln
 sql/ApiTokens.sql                 creates the ApiTokens table
+docs/                             API reference, IIS hosting guide, OpenAPI spec
 src/EAGM.Api/
   Program.cs                      startup: services, token authentication, Swagger
   Controllers/                    auth, meeting, voting, my registration, reports
@@ -421,6 +282,7 @@ src/EAGM.Api/
   Data/                           SQL connection factory (Dapper)
   Models/                         request/response models
   Sql/Reports/*.sql               report queries (embedded in the build)
+  web.config                      IIS settings (in-process hosting, 100 MB upload limit)
   appsettings.json                settings with placeholders
   appsettings.Local.example.json  template for your local settings
 ```

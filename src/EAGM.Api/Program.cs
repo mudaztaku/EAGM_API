@@ -38,6 +38,14 @@ builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails();
 
+// Browser front ends on other sites (e.g. https://eagm.example.com) must be listed in Cors:AllowedOrigins.
+var corsOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
+{
+    if (corsOrigins.Length > 0)
+        p.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod();
+}));
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -58,9 +66,6 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-if (app.Configuration.GetValue("ApiTokens:CreateTableIfMissing", false))
-    await EnsureApiTokensTableAsync(app.Services);
-
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
@@ -71,32 +76,10 @@ if (app.Environment.IsDevelopment() || app.Configuration.GetValue("Swagger:Enabl
 }
 
 app.UseHttpsRedirection();
+app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.MapGet("/", () => Results.Redirect("/swagger")).AllowAnonymous().ExcludeFromDescription();
 
 app.Run();
-
-static async Task EnsureApiTokensTableAsync(IServiceProvider services)
-{
-    var db = services.GetRequiredService<IDbConnectionFactory>();
-    await using var cn = await db.OpenEagmAsync();
-    await cn.ExecuteAsync(ApiTokensSchema.Sql);
-}
-
-/// <summary>Same script as Sql/ApiTokens.sql.</summary>
-internal static class ApiTokensSchema
-{
-    public const string Sql = """
-        IF OBJECT_ID(N'dbo.ApiTokens', N'U') IS NULL
-        BEGIN
-            CREATE TABLE dbo.ApiTokens (
-                Id       INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_ApiTokens PRIMARY KEY,
-                Username NVARCHAR(500) NOT NULL,
-                Token    NVARCHAR(200) NOT NULL CONSTRAINT UQ_ApiTokens_Token UNIQUE
-            );
-            CREATE INDEX IX_ApiTokens_Username ON dbo.ApiTokens (Username);
-        END
-        """;
-}
